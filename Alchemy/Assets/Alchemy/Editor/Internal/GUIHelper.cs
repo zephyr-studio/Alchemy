@@ -179,10 +179,13 @@ namespace Alchemy.Editor
 
             void Adjust(VisualElement visualElement)
             {
-                var label = element.Q<Label>();
-                if (label == null) return;
-                label.style.minWidth = 0f;
-                label.style.width = CalculateLabelWidth(element, visualElement);
+                if (element.GetFirstAncestorOfType<InspectorElement>() != null)
+                {
+                    var label = element.Q<Label>();
+                    if (label == null) return;
+                    label.style.minWidth = 0f;
+                    label.style.width = CalculateLabelWidth(element, visualElement);
+                }
             }
 
             void Unregister()
