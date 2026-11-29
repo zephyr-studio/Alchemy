@@ -1,6 +1,7 @@
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Reflection;
+using Alchemy.Inspector;
 using UnityEditor;
 using UnityEngine.UIElements;
 
@@ -56,10 +57,16 @@ namespace Alchemy.Editor
         internal static void ExecutePropertyDrawers(SerializedObject serializedObject, SerializedProperty property, object target, MemberInfo memberInfo, VisualElement memberElement)
         {
             var attributes = memberInfo.GetCustomAttributes();
-            var processorTypes = TypeCache.GetTypesWithAttribute(typeof(CustomAttributeDrawerAttribute));
+            Elements.PrefabConditionalElement.Wrap(serializedObject, target, attributes, memberElement);
+            var hasValueDropdown = ValueDropdownSource.GetAttribute(memberInfo) != null;
             foreach (var attribute in attributes)
             {
-                var processorType = processorTypes.FirstOrDefault(x => x.IsSubclassOf(typeof(AlchemyAttributeDrawer)) && x.GetCustomAttribute<CustomAttributeDrawerAttribute>().targetAttributeType == attribute.GetType());
+                // Dropdowns create their value control before decoration. Reflected callbacks are
+                // dispatched by that control rather than the SerializedProperty-only drawer.
+                if (hasValueDropdown && property == null && attribute is OnValueChangedAttribute) continue;
+                // Dropdown controls apply LabelWidth to the labels they create.
+                if (hasValueDropdown && attribute is LabelWidthAttribute) continue;
+                var processorType = GetAttributeDrawerType(attribute.GetType());
                 if (processorType == null) continue;
 
                 var processor = (AlchemyAttributeDrawer)Activator.CreateInstance(processorType);
@@ -72,6 +79,31 @@ namespace Alchemy.Editor
 
                 processor.OnCreateElement();
             }
+        }
+
+        static Dictionary<Type, Type> attributeDrawerTypes;
+
+        static Type GetAttributeDrawerType(Type attributeType)
+        {
+            attributeDrawerTypes ??= CreateAttributeDrawerTypes();
+            attributeDrawerTypes.TryGetValue(attributeType, out var drawerType);
+            return drawerType;
+        }
+
+        static Dictionary<Type, Type> CreateAttributeDrawerTypes()
+        {
+            var drawerTypes = new Dictionary<Type, Type>();
+            foreach (var drawerType in TypeCache.GetTypesWithAttribute(typeof(CustomAttributeDrawerAttribute)))
+            {
+                if (!drawerType.IsSubclassOf(typeof(AlchemyAttributeDrawer))) continue;
+
+                var targetAttributeType = drawerType.GetCustomAttribute<CustomAttributeDrawerAttribute>().targetAttributeType;
+                // TypeCache order matches the previous FirstOrDefault scan; the first drawer wins.
+                if (targetAttributeType == null || drawerTypes.ContainsKey(targetAttributeType)) continue;
+                drawerTypes.Add(targetAttributeType, drawerType);
+            }
+
+            return drawerTypes;
         }
     }
 }
